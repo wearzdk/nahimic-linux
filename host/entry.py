@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from desktop_audio import SPEAKER_CONFIGS, atomic_json, pulse, supported_speaker
+from desktop_audio import SPEAKER_CONFIGS, LINE_OUT_COMPONENT, atomic_json, pulse, speaker_config, supported_speaker, runtime_files, runtime_generation
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "nahimic-linux"
@@ -18,10 +18,10 @@ MARKER = "nahimic-linux-v1\n"
 
 def detect():
     sinks = json.loads(pulse("--format=json", "list", "sinks"))
-    matches = [s for s in sinks if supported_speaker(s)]
+    matches = [s for s in sinks if speaker_config(s) is not None]
     if len(matches) != 1:
-        supported = "、".join(settings.split("_")[0] for _, settings in SPEAKER_CONFIGS.values())
-        raise RuntimeError(f"未找到唯一受支持的内置扬声器（{supported}）。请选择扬声器输出后重试。")
+        supported = "、".join(hardware.split(",")[1].upper() for hardware in (*SPEAKER_CONFIGS, LINE_OUT_COMPONENT))
+        raise RuntimeError(f"未找到唯一受支持的扬声器或线路输出（{supported}）。请选择扬声器输出后重试。")
     return matches[0]["name"]
 
 
@@ -43,7 +43,10 @@ def initialize():
     marker(RUNTIME / "prefix/.nahimic-linux-owner")
     if not (RUNTIME / "preferences.json").exists():
         atomic_json(RUNTIME / "preferences.json", {"enabled": True})
-    atomic_json(DATA / "installation.json", {"version": "0.3.1", "target": target})
+    sinks = json.loads(pulse("--format=json", "list", "sinks"))
+    physical = next(s for s in sinks if s["name"] == target)
+    atomic_json(DATA / "installation.json", {"version": "0.3.3", "target": target,
+                                             "runtime": runtime_generation(physical)})
     return target
 
 
@@ -106,16 +109,19 @@ def serve():
         atomic_json(RUNTIME / "desktop-state.json", {"waiting_for_speakers": True})
         while not stopped:
             sinks = json.loads(pulse("--format=json", "list", "sinks"))
-            if any(s["name"] == target and supported_speaker(s) for s in sinks):
+            cards = json.loads(pulse("--format=json", "list", "cards"))
+            if any(s["name"] == target and supported_speaker(s, cards) for s in sinks):
                 break
             time.sleep(0.5)
         if stopped:
             return
         atomic_json(RUNTIME / "desktop-state.json", {"waiting_for_speakers": False})
+        physical = next(s for s in sinks if s["name"] == target)
+        dll, _, factory = runtime_files(physical)
         child = subprocess.Popen([sys.executable, str(ROOT / "host/run_local.py"),
                  "--exe", str(ROOT / "bin/apo_probe.exe"),
-                 "--dll", str(SHARE / "vendor/NahimicAPO4.dll"),
-                 "--settings", str(SHARE / "factory"), "--target", target,
+                 "--dll", str(SHARE / dll),
+                 "--settings", str(SHARE / factory), "--target", target,
                  "--state-dir", str(RUNTIME)])
         if stopped:
             child.terminate()

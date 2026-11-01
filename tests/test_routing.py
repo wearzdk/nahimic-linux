@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'host'))
-from desktop_audio import DesktopAudio, OutputUnavailable, speaker_config, supported_speaker
+from desktop_audio import DesktopAudio, OutputUnavailable, speaker_config, headphones_plugged, supported_speaker
 from run_local import linked_channels
 
 
@@ -20,7 +20,17 @@ class RoutingTest(unittest.TestCase):
         self.physical = {'name': 'speaker', 'index': 10, 'description': 'Speaker',
                          'active_port': '[Out] Speaker', 'mute': False,
                          'volume': {ch: {'value': 32768} for ch in ('front-left', 'front-right')},
-                         'properties': {'alsa.components': 'HDA:14f11f87,1d05e022,00100100'}}
+                         'properties': {'alsa.components': 'HDA:14f11f87,1d05e022,00100100',
+                                        'device.bus_path': 'pci-0000:c1:00.6'}}
+        self.card = {'name': 'card', 'properties': {'device.bus_path': 'pci-0000:c1:00.6'},
+                     'ports': {
+                         '[Out] Speaker': {'name': '[Out] Speaker', 'type': 'Speaker',
+                                           'availability': 'availability unknown'},
+                         '[Out] Headphones': {'name': '[Out] Headphones', 'type': 'Headphones',
+                                              'availability': 'not available'},
+                         '[In] Headset': {'name': '[In] Headset', 'type': 'Headset',
+                                          'availability': 'available'}}}
+        self.cards = [self.card]
         self.virtual = {'name': 'effect', 'index': 20, 'properties': {
             'object.id': '30', 'filter.smart': 'true', 'monitor.channel-volumes': 'false',
             'filter.smart.target': json.dumps({'node.name': 'speaker'})}}
@@ -36,6 +46,8 @@ class RoutingTest(unittest.TestCase):
                 return json.dumps(self.sinks)
             if args == ('--format=json', 'list', 'sink-inputs'):
                 return json.dumps(self.streams)
+            if args == ('--format=json', 'list', 'cards'):
+                return json.dumps(self.cards)
             self.fail('Routing must not change defaults, stream targets or device volume: ' + str(args))
         self.pulse = patch('desktop_audio.pulse', side_effect=pulse)
         self.pulse.start()
@@ -119,19 +131,57 @@ class RoutingTest(unittest.TestCase):
         with self.assertRaises(OutputUnavailable): self.router.tick()
         self.run.assert_not_called()
 
+    def test_plugged_headphone_jack_stops_effects_even_when_speaker_port_stays_active(self):
+        # ALSA auto-mute can move playback to the headphone pin while the sink
+        # still reports [Out] Speaker and keeps the effects attached.
+        self.router.tick()
+        self.card['ports']['[Out] Headphones']['availability'] = 'available'
+        self.assertTrue(headphones_plugged(self.physical, self.cards))
+        self.assertFalse(supported_speaker(self.physical, self.cards))
+        with self.assertRaises(OutputUnavailable): self.router.tick()
+        self.router.close()
+        self.assertEqual([c.args[0][5] for c in self.run.call_args_list], ['false', 'true'])
+        self.card['ports']['[Out] Headphones']['availability'] = 'not available'
+        self.router.tick()
+        self.assertEqual(self.run.call_args.args[0][5], 'false')
+
+    def test_headphone_port_list_and_card_index_fallback(self):
+        self.physical['properties'].pop('device.bus_path')
+        self.physical['properties']['alsa.card'] = '0'
+        self.card['properties'] = {'api.alsa.card': '0'}
+        self.card['ports'] = [{'name': 'analog-output-headphones', 'type': 'Headphones',
+                               'availability': 'available'}]
+        with self.assertRaises(OutputUnavailable): self.router.tick()
+        self.run.assert_not_called()
+
+    def test_output_headset_blocks_effects_but_input_headset_does_not(self):
+        self.router.tick()
+        self.card['ports']['[Out] Headset'] = {'type': 'Headset', 'availability': 'available'}
+        with self.assertRaises(OutputUnavailable): self.router.tick()
+
+    def test_headphone_jack_on_a_different_card_does_not_stop_effects(self):
+        usb = {'name': 'usb', 'properties': {'device.bus_path': 'usb-0000:00:14.0-1'},
+               'ports': {'[Out] Headphones': {'name': '[Out] Headphones', 'type': 'Headphones',
+                                              'availability': 'available'}}}
+        self.cards.append(usb)
+        self.assertTrue(supported_speaker(self.physical, self.cards))
+        self.router.tick()
+        self.assertTrue(json.loads((self.work / 'desktop-state.json').read_text())['active'])
+
     def test_each_verified_hardware_keeps_its_own_device_settings(self):
         alc256 = {'name': 'speaker', 'active_port': '[Out] Speaker',
                   'properties': {'alsa.components': 'HDA:10ec0256,1d05e004,00100002'}}
         self.assertEqual(speaker_config(alc256), ('.', '1D05E004_InternalSpeakers.nsx'))
-        self.assertTrue(supported_speaker(alc256))
+        self.assertTrue(supported_speaker(alc256, self.cards))
         alc256['active_port'] = '[Out] Headphones'
-        self.assertFalse(supported_speaker(alc256))
-        senary = self.physical | {'properties': {'alsa.components': 'HDA:14f11f87,1d05e022,00100100'}}
+        self.assertFalse(supported_speaker(alc256, self.cards))
+        senary = self.physical | {'active_port': '[Out] Speaker',
+                                  'properties': {'alsa.components': 'HDA:14f11f87,1d05e022,00100100'}}
         self.assertEqual(speaker_config(senary), ('.', '1D05E022_Speakers.nsx'))
         hdmi = {'active_port': '[Out] Speaker',
                 'properties': {'alsa.components': 'HDA:1002aa01,00aa0100,00100900'}}
         self.assertIsNone(speaker_config(hdmi))
-        self.assertFalse(supported_speaker(hdmi))
+        self.assertFalse(supported_speaker(hdmi, self.cards))
 
     def test_invalid_target_properties_are_rejected(self):
         self.virtual['properties']['filter.smart.target'] = '{}'
@@ -167,6 +217,43 @@ class LenovoRoutingTest(RoutingTest):
         super().setUp()
         self.physical['active_port'] = 'analog-output-speaker'
         self.physical['properties']['alsa.components'] = 'HDA:10ec0257,17aa3dcb,00100001'
+
+
+class MsiRoutingTest(RoutingTest):
+    def setUp(self):
+        super().setUp()
+        self.physical['active_port'] = 'analog-output-lineout'
+        self.physical['properties']['alsa.components'] = 'HDA:10ec1220,1462cc35,00100101'
+
+
+class MsiLineOutTest(unittest.TestCase):
+    def sink(self, port='analog-output-lineout', components='HDA:10ec1220,1462cc35,00100101'):
+        return {'active_port': port, 'properties': {'alsa.components': components},
+                'ports': [{'name': 'analog-output-headphones', 'type': 'Headphones',
+                           'availability': 'not available'}]}
+
+    def test_exact_lineout_uses_apo3_external_profile(self):
+        from desktop_audio import runtime_files
+        sink = self.sink()
+        self.assertTrue(supported_speaker(sink, []))
+        self.assertEqual(speaker_config(sink), ('.', 'Generic_ExternalSpeakers.nsx'))
+        self.assertEqual(runtime_files(sink), ('vendor-apo3/NAHIMICV3apo.dll',
+                         'vendor-apo3/NAHIMICV3NSControl.dll', 'factory-apo3'))
+
+    def test_headphones_and_other_boards_are_excluded(self):
+        self.assertFalse(supported_speaker(self.sink('analog-output-headphones'), []))
+        self.assertFalse(supported_speaker(self.sink(components='HDA:10ec1220,1462cc36,00100101'), []))
+        sink = self.sink()
+        sink['ports'][0]['availability'] = 'available'
+        self.assertFalse(supported_speaker(sink, []))
+
+    def test_laptop_ports_and_partial_hardware_matches_are_excluded(self):
+        from desktop_audio import runtime_generation
+        for port in ('analog-output-speaker', '[Out] Speaker', 'hdmi-output-0'):
+            self.assertFalse(supported_speaker(self.sink(port), []))
+        sink = self.sink(components='prefixHDA:10ec1220,1462cc35,00100101')
+        self.assertFalse(supported_speaker(sink, []))
+        self.assertEqual(runtime_generation(sink), 'apo4')
 
 
 if __name__ == '__main__': unittest.main()

@@ -255,6 +255,49 @@ This merge was not installed or tested through live playback. The initial
 physical result above remains the hardware evidence; the merged revision still
 needs the deferred acceptance checks. No push or PR was performed.
 
+## Local upstream merge: 2026-11-01
+
+Integrated upstream `v0.3.3` (`f0acd4f`), including the headphone-jack fix from
+`v0.3.2` and MSI MEG X570 UNIFY Line Out support. The existing Lenovo settings
+selection, saved-session identity checks, native speaker-port guard and service
+restart handling remain in place.
+
+The routing check now reads the matching card's headphone/headset output-jack
+availability, as upstream does. It stops the filter even if the active port
+still reports speakers. The launcher also returns to the existing wait loop if
+headphones become available between service detection and startup, before
+starting Wine or creating audio streams. Input-only headset ports and jacks on
+other cards do not block the speaker output. The deferred installation validator
+uses the same card-aware check.
+
+MSI's exact `10ec1220,1462cc35` codec/subsystem and `analog-output-lineout`
+select the separate upstream APO3 runtime and factory set. Both MECHREVO models
+and Lenovo continue to select APO4; Lenovo retains `factory/17AA3DCB/` from
+DS575151. The previous 26 runtime hashes, including all seven Lenovo files, are
+unchanged. The ten upstream APO3 files bring the package total to 36. No OEM
+DSP parameters were changed.
+
+Validation:
+
+- **89 unittest checks passed**, including all four device identities, OEM
+  settings delivered to the host, cross-device session rejection, jack changes
+  with a stable active port, card port lists/dictionaries, and card-index
+  fallback. Legacy installations without a runtime field still select APO4
+  controls; initialization preserves the saved enable preference.
+- `make` and a fresh local-source `makepkg --noconfirm` build passed. All build
+  and runtime dependencies were checked, using the installed innoextract.
+- All source checksums and all 36 hashes read from the resulting package
+  matched. Packaged Python modules, launcher, installation hook and systemd
+  unit matched the working sources.
+- A read-only query of this LOQ selected `17AA3DCB_InternalSpeakers.nsx` with
+  APO4 on `analog-output-speaker`; the USB and HDMI sinks selected no OEM set.
+  The headphone jack reported unavailable. No audio controls were changed.
+
+This revision was not installed or physically tested. Headphone transition
+timing, playback, lifecycle transitions and MSI hardware remain unverified in
+this session. The initial physical result remains the hardware evidence; no
+Windows OEM parity claim is made. No push or PR was performed.
+
 ## Deferred physical test procedure (Fish)
 
 Install a package built from this revision when an audio interruption is

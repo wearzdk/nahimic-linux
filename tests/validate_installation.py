@@ -60,7 +60,7 @@ def main():
         pulse('set-sink-volume',target,*(str(v) for v in level(initial_physical)[0]))
         pulse('set-sink-mute',target,str(int(initial_physical['mute'])))
     initial_physical=physical()
-    if not supported_speaker(initial_physical):
+    if not supported_speaker(initial_physical, json.loads(pulse('--format=json','list','cards'))):
         raise RuntimeError('The configured output must be the supported built-in speakers')
     try:
         enabled(False)
