@@ -123,6 +123,22 @@ class RoutingTest(unittest.TestCase):
         self.assertTrue(supported_speaker(alc256, self.cards))
         alc256['active_port'] = '[Out] Headphones'
         self.assertFalse(supported_speaker(alc256, self.cards))
+        alc257 = {'name': 'speaker', 'active_port': 'analog-output-speaker',
+                  'properties': {'alsa.components': 'HDA:10ec0257,17aa3cb2,00100001 HDA:80862818,80860101,00100000',
+                                 'device.bus_path': 'pci-0000:00:1f.3'}}
+        lenovo_card = {'name': 'lenovo-card', 'properties': {'device.bus_path': 'pci-0000:00:1f.3'},
+                       'ports': {
+                           'analog-output-speaker': {'name': 'analog-output-speaker', 'type': 'Speaker',
+                                                     'availability': 'availability unknown'},
+                           'analog-output-headphones': {'name': 'analog-output-headphones', 'type': 'Headphones',
+                                                        'availability': 'not available'}}}
+        self.assertEqual(device_settings(alc257), '17AA3CB2_InternalSpeakers.nsx')
+        self.assertTrue(supported_speaker(alc257, [lenovo_card]))
+        lenovo_card['ports']['analog-output-headphones']['availability'] = 'available'
+        self.assertFalse(supported_speaker(alc257, [lenovo_card]))
+        lenovo_card['ports']['analog-output-headphones']['availability'] = 'not available'
+        alc257['active_port'] = 'analog-output-headphones'
+        self.assertFalse(supported_speaker(alc257, [lenovo_card]))
         self.assertEqual(device_settings(self.physical), '1D05E022_Speakers.nsx')
         hdmi = {'active_port': '[Out] Speaker',
                 'properties': {'alsa.components': 'HDA:1002aa01,00aa0100,00100900'}}

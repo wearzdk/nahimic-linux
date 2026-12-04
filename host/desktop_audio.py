@@ -30,6 +30,7 @@ class OutputUnavailable(RuntimeError):
 SUPPORTED_SPEAKERS = {
     "hda:14f11f87,1d05e022,": "1D05E022_Speakers.nsx",
     "hda:10ec0256,1d05e004,": "1D05E004_InternalSpeakers.nsx",
+    "hda:10ec0257,17aa3cb2,": "17AA3CB2_InternalSpeakers.nsx",
 }
 
 
@@ -55,8 +56,12 @@ def device_settings(sink):
 
 
 def speaker_endpoint(sink):
-    return (device_settings(sink) is not None
-            and sink.get("active_port") == ("analog-output-lineout" if runtime_generation(sink) == "apo3" else "[Out] Speaker"))
+    if device_settings(sink) is None:
+        return False
+    port = sink.get("active_port")
+    if runtime_generation(sink) == "apo3":
+        return port == "analog-output-lineout"
+    return port in ("[Out] Speaker", "analog-output-speaker")
 
 
 def card_ports(card):
