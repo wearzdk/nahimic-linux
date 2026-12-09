@@ -298,6 +298,32 @@ timing, playback, lifecycle transitions and MSI hardware remain unverified in
 this session. The initial physical result remains the hardware evidence; no
 Windows OEM parity claim is made. No push or PR was performed.
 
+## Local upstream merge: 2026-12-09
+
+Integrated the three upstream commits through `v0.3.4` (`426ba3d`): revised UI
+wording and twelve translation catalogs, Lenovo LOQ 15IRX9 (`17AA3CB2`) support,
+and the release version update. The existing device table gains the 15IRX9
+entry; the launcher, native audio host and output guards are unchanged.
+
+The 15IRX9 NSX comes from the Lenovo APO4 cabinet in the already pinned Nahimic
+restore-tool archive, following upstream's extraction order. It uses the
+upstream factory root. The 15IRX10 continues to select only its separate
+`factory/17AA3DCB/` settings from DS575151. All 36 previous runtime hashes,
+including the seven DS575151 files, are unchanged; the new NSX brings the total
+to 37. No DSP parameters were changed.
+
+Validation: **89 unittest checks passed**, with the 15IRX9 added to the existing
+device-selection, OEM-delivery and saved-session tests. These reject exchanging
+settings between the two LOQ models. `make` and a fresh local-source
+`makepkg --noconfirm` build passed with dependency and source checksum checks.
+All 37 runtime hashes read from the resulting package matched; Python modules,
+all twelve catalogs, the launcher, installation hook and service unit matched
+the working sources.
+
+No package was installed, audio controls changed, services restarted, push made
+or PR created. This merged revision still needs physical acceptance; the initial
+owner report remains the hardware evidence, without a Windows OEM parity claim.
+
 ## Deferred physical test procedure (Fish)
 
 Install a package built from this revision when an audio interruption is
