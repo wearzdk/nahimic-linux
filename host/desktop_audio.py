@@ -31,6 +31,7 @@ SUPPORTED_SPEAKERS = {
     "hda:14f11f87,1d05e022,": "1D05E022_Speakers.nsx",
     "hda:10ec0256,1d05e004,": "1D05E004_InternalSpeakers.nsx",
     "hda:10ec0257,17aa3cb2,": "17AA3CB2_InternalSpeakers.nsx",
+    "hda:10ec0256,14621394,": "14621394_InternalSpeakers.nsx",
 }
 
 

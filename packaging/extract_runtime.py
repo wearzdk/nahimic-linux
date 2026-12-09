@@ -30,6 +30,7 @@ def extract(swc, settings, output):
             # pinned SHA-256 manifest while adding verified Devices/*.nsx files.
             settings_cabs = {
                 "settings-lenovo0.cab": "Drivers\\EXT\\Lenovo\\APO4\\NH3ProductSettings0.cab",
+                "settings-msi0.cab": "Drivers\\EXT\\MSI\\APO4\\NH3ProductSettings0.cab",
                 "settings-nh3.cab": "Drivers\\EXT\\AIstone\\APO4\\NH3ProductSettings.cab",
                 "settings-cnxt.cab": "Drivers\\EXT\\AIstone\\APO4\\NH3CNXTProductSettings.cab",
             }
