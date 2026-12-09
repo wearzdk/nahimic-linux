@@ -11,13 +11,13 @@ import tempfile
 import zipfile
 
 
-def extract(swc, settings, output):
+def extract(swc, settings, lenovo, output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(Path(__file__).with_name("runtime-sha256.json").read_text())
-    with tempfile.TemporaryDirectory(prefix="nahimic-runtime-", dir="/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix=".extract-", dir=output) as temporary:
         work = Path(temporary)
-        subprocess.run(["cabextract", "-q", "-d", str(work / "swc"), str(swc)], check=True)
+        subprocess.run(["cabextract", "-q", "-d", str(work / "vendor"), str(swc)], check=True)
         data = Path(settings).read_bytes()
         start = data.find(b"PK\x03\x04")
         end = data.find(b"PK\x05\x06", start)
@@ -43,9 +43,14 @@ def extract(swc, settings, output):
             for name, member in settings_cabs.items():
                 (work / name).write_bytes(archive.read(member))
                 subprocess.run(["cabextract", "-q", "-d", str(work / "factory"), str(work / name)], check=True)
+        # DS575151 / Realtek_6.0.9879.1_SST12181: 0257/17AA3DCB selects CAB 0.
+        lenovo_cab = "code$GetExtractPath$/Audio9879/Driver/Nahimic/ExtINF_Path/NH3ProductSettings0.cab"
+        subprocess.run(["innoextract", "--silent", "--include", lenovo_cab,
+                        "--output-dir", str(work / "lenovo"), str(lenovo)], check=True)
+        subprocess.run(["cabextract", "-q", "-d", str(work / "factory/17AA3DCB"),
+                        str(work / "lenovo" / lenovo_cab)], check=True)
         for name, expected in manifest.items():
-            group, relative = name.split("/", 1)
-            source = work / ("swc" if group == "vendor" else group) / relative
+            source = work / name
             if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
                 raise ValueError("Runtime checksum mismatch: " + name)
             target = output / name

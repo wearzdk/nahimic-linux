@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from desktop_audio import SUPPORTED_SPEAKERS, atomic_json, pulse, speaker_endpoint, supported_speaker, runtime_files, runtime_generation
+from desktop_audio import SPEAKER_CONFIGS, LINE_OUT_COMPONENT, atomic_json, pulse, speaker_config, supported_speaker, runtime_files, runtime_generation
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "nahimic-linux"
@@ -18,10 +18,10 @@ MARKER = "nahimic-linux-v1\n"
 
 def detect():
     sinks = json.loads(pulse("--format=json", "list", "sinks"))
-    matches = [s for s in sinks if speaker_endpoint(s)]
+    matches = [s for s in sinks if speaker_config(s) is not None]
     if len(matches) != 1:
-        supported = "、".join(settings.split("_")[0] for settings in SUPPORTED_SPEAKERS.values()) + "、1462CC35"
-        raise RuntimeError(f"未找到受支持的扬声器或线路输出（{supported}）。请选择扬声器输出后重试。")
+        supported = "、".join(hardware.split(",")[1].upper() for hardware in (*SPEAKER_CONFIGS, LINE_OUT_COMPONENT))
+        raise RuntimeError(f"未找到唯一受支持的扬声器或线路输出（{supported}）。请选择扬声器输出后重试。")
     return matches[0]["name"]
 
 

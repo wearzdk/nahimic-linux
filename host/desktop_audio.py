@@ -24,21 +24,21 @@ class OutputUnavailable(RuntimeError):
     """The configured speaker endpoint is temporarily unavailable."""
 
 
-# Hardware-matched built-in speakers and the factory device settings each one
-# imports. Adding an entry requires a verified hardware ID, output port and
-# local playback test; see AGENTS.md.
-SUPPORTED_SPEAKERS = {
-    "hda:14f11f87,1d05e022,": "1D05E022_Speakers.nsx",
-    "hda:10ec0256,1d05e004,": "1D05E004_InternalSpeakers.nsx",
-    "hda:10ec0257,17aa3cb2,": "17AA3CB2_InternalSpeakers.nsx",
+SPEAKER_CONFIGS = {
+    "hda:14f11f87,1d05e022,": (".", "1D05E022_Speakers.nsx"),
+    "hda:10ec0256,1d05e004,": (".", "1D05E004_InternalSpeakers.nsx"),
+    "hda:10ec0257,17aa3cb2,": (".", "17AA3CB2_InternalSpeakers.nsx"),
+    "hda:10ec0257,17aa3dcb,": ("17AA3DCB", "17AA3DCB_InternalSpeakers.nsx"),
 }
 
 
 # Exact desktop codec/subsystem and Line Out only; never apply laptop tuning.
 LINE_OUT_COMPONENT = "hda:10ec1220,1462cc35,"
 
+
 def runtime_generation(sink):
-    return "apo3" if LINE_OUT_COMPONENT in sink.get("properties", {}).get("alsa.components", "").lower() else "apo4"
+    components = sink.get("properties", {}).get("alsa.components", "").lower().split()
+    return "apo3" if any(component.startswith(LINE_OUT_COMPONENT) for component in components) else "apo4"
 
 
 def runtime_files(sink):
@@ -47,21 +47,17 @@ def runtime_files(sink):
     return "vendor/NahimicAPO4.dll", "vendor/NahimicAPO4API.dll", "factory"
 
 
-def device_settings(sink):
-    components = sink.get("properties", {}).get("alsa.components", "").lower()
-    if LINE_OUT_COMPONENT in components:
-        return "Generic_ExternalSpeakers.nsx"
-    return next((settings for prefix, settings in SUPPORTED_SPEAKERS.items()
-                 if prefix in components), None)
-
-
-def speaker_endpoint(sink):
-    if device_settings(sink) is None:
-        return False
-    port = sink.get("active_port")
+def speaker_config(sink):
+    """Return the OEM settings directory and device file for active speakers."""
     if runtime_generation(sink) == "apo3":
-        return port == "analog-output-lineout"
-    return port in ("[Out] Speaker", "analog-output-speaker")
+        return (".", "Generic_ExternalSpeakers.nsx") if sink.get("active_port") == "analog-output-lineout" else None
+    if sink.get("active_port") not in ("[Out] Speaker", "analog-output-speaker"):
+        return None
+    components = sink.get("properties", {}).get("alsa.components", "").lower().split()
+    for hardware, config in SPEAKER_CONFIGS.items():
+        if any(component.startswith(hardware) for component in components):
+            return config
+    return None
 
 
 def card_ports(card):
@@ -105,7 +101,7 @@ def headphones_plugged(sink, cards):
 
 
 def supported_speaker(sink, cards):
-    return speaker_endpoint(sink) and not headphones_plugged(sink, cards)
+    return speaker_config(sink) is not None and not headphones_plugged(sink, cards)
 
 
 class DesktopAudio:
@@ -149,6 +145,7 @@ class DesktopAudio:
         streams = json.loads(pulse("--format=json", "list", "sink-inputs"))
         applications = [s for s in streams
                         if s.get("properties", {}).get("node.name") != self.sink + "_render"
+                        and not s.get("corked", False)
                         and s["sink"] == virtual["index"]]
         # Report the actual filter connection, including streams explicitly
         # assigned to speakers while another device is the system default.

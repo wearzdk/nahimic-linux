@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'host'))
-from desktop_audio import DesktopAudio, OutputUnavailable, device_settings, headphones_plugged, supported_speaker
+from desktop_audio import DesktopAudio, OutputUnavailable, speaker_config, headphones_plugged, supported_speaker
 from run_local import linked_channels
 
 
@@ -88,6 +88,41 @@ class RoutingTest(unittest.TestCase):
         self.router.tick()
         self.assertFalse(json.loads((self.work / 'desktop-state.json').read_text())['active'])
 
+    def test_paused_stream_is_not_reported_as_active_playback(self):
+        self.streams[1]['corked'] = True
+        self.router.tick()
+        state = json.loads((self.work / 'desktop-state.json').read_text())
+        self.assertFalse(state['active'])
+        self.assertEqual(state['applications'], 0)
+        self.streams[1]['corked'] = False
+        self.router.tick()
+        self.assertTrue(json.loads((self.work / 'desktop-state.json').read_text())['active'])
+
+    def test_headphones_hdmi_and_bluetooth_never_receive_speaker_rendering(self):
+        before = copy.deepcopy(self.streams)
+        self.router.tick()
+        for name, port in (('headphones', 'analog-output-headphones'),
+                           ('hdmi', 'hdmi-output-0'), ('bluez_output.test', None)):
+            other = copy.deepcopy(self.physical)
+            other.update(name=name, index=40, active_port=port)
+            self.sinks.append(other)
+            self.streams[1]['sink'] = 40
+            self.router.tick()
+            state = json.loads((self.work / 'desktop-state.json').read_text())
+            self.assertFalse(state['active'])
+            self.assertEqual(self.streams[0], before[0])
+            self.assertEqual(self.streams[2], before[2])
+            self.sinks.remove(other)
+        self.streams[0]['sink'] = 40
+        with self.assertRaises(RuntimeError): self.router.tick()
+
+    def test_enabled_filter_is_disabled_after_speaker_port_disappears(self):
+        self.router.tick()
+        self.physical['active_port'] = 'analog-output-headphones'
+        with self.assertRaises(OutputUnavailable): self.router.tick()
+        self.router.close()
+        self.assertEqual([c.args[0][5] for c in self.run.call_args_list], ['false', 'true'])
+
     def test_speaker_removal_and_port_change_are_not_processing_targets(self):
         self.sinks.remove(self.physical)
         with self.assertRaises(OutputUnavailable): self.router.tick()
@@ -99,13 +134,30 @@ class RoutingTest(unittest.TestCase):
     def test_plugged_headphone_jack_stops_effects_even_when_speaker_port_stays_active(self):
         # ALSA auto-mute can move playback to the headphone pin while the sink
         # still reports [Out] Speaker and keeps the effects attached.
+        self.router.tick()
         self.card['ports']['[Out] Headphones']['availability'] = 'available'
         self.assertTrue(headphones_plugged(self.physical, self.cards))
         self.assertFalse(supported_speaker(self.physical, self.cards))
         with self.assertRaises(OutputUnavailable): self.router.tick()
-        self.run.assert_not_called()
+        self.router.close()
+        self.assertEqual([c.args[0][5] for c in self.run.call_args_list], ['false', 'true'])
         self.card['ports']['[Out] Headphones']['availability'] = 'not available'
         self.router.tick()
+        self.assertEqual(self.run.call_args.args[0][5], 'false')
+
+    def test_headphone_port_list_and_card_index_fallback(self):
+        self.physical['properties'].pop('device.bus_path')
+        self.physical['properties']['alsa.card'] = '0'
+        self.card['properties'] = {'api.alsa.card': '0'}
+        self.card['ports'] = [{'name': 'analog-output-headphones', 'type': 'Headphones',
+                               'availability': 'available'}]
+        with self.assertRaises(OutputUnavailable): self.router.tick()
+        self.run.assert_not_called()
+
+    def test_output_headset_blocks_effects_but_input_headset_does_not(self):
+        self.router.tick()
+        self.card['ports']['[Out] Headset'] = {'type': 'Headset', 'availability': 'available'}
+        with self.assertRaises(OutputUnavailable): self.router.tick()
 
     def test_headphone_jack_on_a_different_card_does_not_stop_effects(self):
         usb = {'name': 'usb', 'properties': {'device.bus_path': 'usb-0000:00:14.0-1'},
@@ -119,10 +171,13 @@ class RoutingTest(unittest.TestCase):
     def test_each_verified_hardware_keeps_its_own_device_settings(self):
         alc256 = {'name': 'speaker', 'active_port': '[Out] Speaker',
                   'properties': {'alsa.components': 'HDA:10ec0256,1d05e004,00100002'}}
-        self.assertEqual(device_settings(alc256), '1D05E004_InternalSpeakers.nsx')
+        self.assertEqual(speaker_config(alc256), ('.', '1D05E004_InternalSpeakers.nsx'))
         self.assertTrue(supported_speaker(alc256, self.cards))
         alc256['active_port'] = '[Out] Headphones'
         self.assertFalse(supported_speaker(alc256, self.cards))
+        senary = self.physical | {'active_port': '[Out] Speaker',
+                                  'properties': {'alsa.components': 'HDA:14f11f87,1d05e022,00100100'}}
+        self.assertEqual(speaker_config(senary), ('.', '1D05E022_Speakers.nsx'))
         alc257 = {'name': 'speaker', 'active_port': 'analog-output-speaker',
                   'properties': {'alsa.components': 'HDA:10ec0257,17aa3cb2,00100001 HDA:80862818,80860101,00100000',
                                  'device.bus_path': 'pci-0000:00:1f.3'}}
@@ -132,17 +187,16 @@ class RoutingTest(unittest.TestCase):
                                                      'availability': 'availability unknown'},
                            'analog-output-headphones': {'name': 'analog-output-headphones', 'type': 'Headphones',
                                                         'availability': 'not available'}}}
-        self.assertEqual(device_settings(alc257), '17AA3CB2_InternalSpeakers.nsx')
+        self.assertEqual(speaker_config(alc257), ('.', '17AA3CB2_InternalSpeakers.nsx'))
         self.assertTrue(supported_speaker(alc257, [lenovo_card]))
         lenovo_card['ports']['analog-output-headphones']['availability'] = 'available'
         self.assertFalse(supported_speaker(alc257, [lenovo_card]))
         lenovo_card['ports']['analog-output-headphones']['availability'] = 'not available'
         alc257['active_port'] = 'analog-output-headphones'
         self.assertFalse(supported_speaker(alc257, [lenovo_card]))
-        self.assertEqual(device_settings(self.physical), '1D05E022_Speakers.nsx')
         hdmi = {'active_port': '[Out] Speaker',
                 'properties': {'alsa.components': 'HDA:1002aa01,00aa0100,00100900'}}
-        self.assertIsNone(device_settings(hdmi))
+        self.assertIsNone(speaker_config(hdmi))
         self.assertFalse(supported_speaker(hdmi, self.cards))
 
     def test_invalid_target_properties_are_rejected(self):
@@ -168,6 +222,26 @@ class RoutingTest(unittest.TestCase):
                                          'effect', 'speaker', render=False))
 
 
+class MechrevoP916RoutingTest(RoutingTest):
+    def setUp(self):
+        super().setUp()
+        self.physical['properties']['alsa.components'] = 'HDA:10ec0256,1d05e004,00100002'
+
+
+class LenovoRoutingTest(RoutingTest):
+    def setUp(self):
+        super().setUp()
+        self.physical['active_port'] = 'analog-output-speaker'
+        self.physical['properties']['alsa.components'] = 'HDA:10ec0257,17aa3dcb,00100001'
+
+
+class MsiRoutingTest(RoutingTest):
+    def setUp(self):
+        super().setUp()
+        self.physical['active_port'] = 'analog-output-lineout'
+        self.physical['properties']['alsa.components'] = 'HDA:10ec1220,1462cc35,00100101'
+
+
 class MsiLineOutTest(unittest.TestCase):
     def sink(self, port='analog-output-lineout', components='HDA:10ec1220,1462cc35,00100101'):
         return {'active_port': port, 'properties': {'alsa.components': components},
@@ -178,7 +252,7 @@ class MsiLineOutTest(unittest.TestCase):
         from desktop_audio import runtime_files
         sink = self.sink()
         self.assertTrue(supported_speaker(sink, []))
-        self.assertEqual(device_settings(sink), 'Generic_ExternalSpeakers.nsx')
+        self.assertEqual(speaker_config(sink), ('.', 'Generic_ExternalSpeakers.nsx'))
         self.assertEqual(runtime_files(sink), ('vendor-apo3/NAHIMICV3apo.dll',
                          'vendor-apo3/NAHIMICV3NSControl.dll', 'factory-apo3'))
 
@@ -188,6 +262,14 @@ class MsiLineOutTest(unittest.TestCase):
         sink = self.sink()
         sink['ports'][0]['availability'] = 'available'
         self.assertFalse(supported_speaker(sink, []))
+
+    def test_laptop_ports_and_partial_hardware_matches_are_excluded(self):
+        from desktop_audio import runtime_generation
+        for port in ('analog-output-speaker', '[Out] Speaker', 'hdmi-output-0'):
+            self.assertFalse(supported_speaker(self.sink(port), []))
+        sink = self.sink(components='prefixHDA:10ec1220,1462cc35,00100101')
+        self.assertFalse(supported_speaker(sink, []))
+        self.assertEqual(runtime_generation(sink), 'apo4')
 
 
 if __name__ == '__main__': unittest.main()
