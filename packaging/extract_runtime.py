@@ -25,10 +25,11 @@ def extract(swc, settings, output):
             raise ValueError("Runtime settings archive is absent")
         comment = struct.unpack_from("<H", data, end + 20)[0]
         with zipfile.ZipFile(io.BytesIO(data[start:end + 22 + comment])) as archive:
-            # Extract the Lenovo cabinet first, then the AIstone APO4 cabinets last
-            # so the shared global, metadata and profile files keep matching the
-            # pinned SHA-256 manifest while adding verified Devices/*.nsx files.
+            # Extract the MSI and Lenovo cabinets first, then the AIstone APO4
+            # cabinets last so the shared global, metadata and profile files keep
+            # matching the pinned SHA-256 manifest while adding verified Devices/*.nsx.
             settings_cabs = {
+                "settings-msi1.cab": "Drivers\\EXT\\MSI\\APO4\\NH3ProductSettings1.cab",
                 "settings-lenovo0.cab": "Drivers\\EXT\\Lenovo\\APO4\\NH3ProductSettings0.cab",
                 "settings-nh3.cab": "Drivers\\EXT\\AIstone\\APO4\\NH3ProductSettings.cab",
                 "settings-cnxt.cab": "Drivers\\EXT\\AIstone\\APO4\\NH3CNXTProductSettings.cab",
