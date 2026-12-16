@@ -14,7 +14,22 @@ from prepare_settings import prepare
 
 def wine_path(path):
     return 'Z:' + str(path).replace('/', '\\')
-from desktop_audio import DesktopAudio, OutputUnavailable, device_settings, supported_speaker
+from desktop_audio import DesktopAudio, OutputUnavailable, device_settings, supported_speaker, wine_env
+
+BLUETOOTH_DEVICES = r'HKLM\System\ControlSet001\Enum\WINEBTH'
+
+def purge_bluetooth_devices(prefix, env):
+    """Delete Bluetooth device records an earlier Wine Bluetooth driver left."""
+    registry = prefix / 'system.reg'
+    if not registry.exists():
+        return
+    key = b'[System\\\\ControlSet001\\\\Enum\\\\WINEBTH'
+    with registry.open('rb') as lines:
+        if not any(line.startswith(key) for line in lines):
+            return
+    subprocess.run(['wine', 'reg', 'delete', BLUETOOTH_DEVICES, '/f'], env=env, check=True,
+                   capture_output=True, timeout=600)
+    subprocess.run(['wineserver', '-w'], env=env, check=True, timeout=600)
 
 def linked_channels(listing, sink, target, monitor=None, render=True):
     """Require both directed stereo connections, including port identities."""
@@ -90,7 +105,7 @@ def main():
     profile = ET.parse(settings / 'AudioProfiles' / f'{profile_name}.nsx').findtext('Data/ID/Value')
     if not device or not profile:
         raise ValueError('Original device or profile identifier missing')
-    env = os.environ | {'WINEPREFIX': str(work / 'prefix'), 'WINEDEBUG': '-all', 'WINEDLLOVERRIDES': 'mscoree,mshtml='}
+    env = wine_env(work / 'prefix')
     sink = 'nahimic_speakers' if args.state_dir else work.name.replace('-', '_')
     children, files = ({}, [])
     module = None
@@ -133,6 +148,7 @@ def main():
         if not args.reuse_session:
             with (work / 'prefix-init.log').open('wb') as log:
                 subprocess.run(['wineboot', '--init'], env=env, stdout=log, stderr=log, timeout=90, check=True)
+        purge_bluetooth_devices(work / 'prefix', env)
         volume_path = work / 'native-volume.state'
         volume = start('volume', [str(state_reader), args.target, str(volume_path)], stdout=subprocess.DEVNULL)
         deadline = time.monotonic() + 10
