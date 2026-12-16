@@ -1,5 +1,6 @@
 """Desktop routing and real endpoint volume for the installed application."""
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -14,6 +15,16 @@ def atomic_json(path, value):
     pending = path.with_suffix(".pending")
     pending.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
     pending.replace(path)
+
+
+def wine_env(prefix):
+    """Environment for every Wine process in the dedicated prefix.
+
+    winebth.sys records each Bluetooth device BlueZ reports under
+    Enum\\WINEBTH; rotating BLE addresses make system.reg grow without bound.
+    """
+    return os.environ | {"WINEPREFIX": str(prefix), "WINEDEBUG": "-all",
+                         "WINEDLLOVERRIDES": "mscoree,mshtml,winebth.sys="}
 
 
 def level(sink):
