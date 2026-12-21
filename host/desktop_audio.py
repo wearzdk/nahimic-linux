@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 
@@ -15,6 +16,22 @@ def atomic_json(path, value):
     pending = path.with_suffix(".pending")
     pending.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
     pending.replace(path)
+
+
+WINESERVER_DIRS = ("/usr/lib/wine", "/usr/lib64/wine", "/usr/lib32/wine",
+                   "/usr/lib/x86_64-linux-gnu/wine", "/usr/lib/i386-linux-gnu/wine")
+
+
+def wineserver():
+    """Path of wineserver. Debian and Ubuntu keep it outside PATH."""
+    found = shutil.which("wineserver")
+    if found:
+        return found
+    for directory in WINESERVER_DIRS:
+        candidate = Path(directory) / "wineserver"
+        if os.access(candidate, os.X_OK):
+            return str(candidate)
+    return "wineserver"
 
 
 def wine_env(prefix):
@@ -41,6 +58,7 @@ class OutputUnavailable(RuntimeError):
 SUPPORTED_SPEAKERS = {
     "hda:14f11f87,1d05e022,": "1D05E022_Speakers.nsx",
     "hda:10ec0256,1d05e004,": "1D05E004_InternalSpeakers.nsx",
+    "hda:10ec0257,17aa38d4,": "17AA38D4_InternalSpeakers.nsx",
     "hda:10ec0257,17aa3cb2,": "17AA3CB2_InternalSpeakers.nsx",
     "hda:10ec0257,17aa3dcb,": "17AA3DCB_InternalSpeakers.nsx",
     "hda:10ec0274,146213e1,": "146213E1_InternalSpeakers.nsx",

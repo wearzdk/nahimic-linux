@@ -59,6 +59,15 @@ class RoutingTest(unittest.TestCase):
     def preference(self, enabled):
         (self.work / 'preferences.json').write_text(json.dumps({'enabled': enabled}))
 
+    def test_wineserver_found_outside_path(self):
+        import desktop_audio
+        from unittest import mock
+        with mock.patch.object(desktop_audio.shutil, 'which', return_value=None), \
+             mock.patch.object(desktop_audio.os, 'access', side_effect=lambda p, m: str(p) == '/usr/lib/x86_64-linux-gnu/wine/wineserver'):
+            self.assertEqual(desktop_audio.wineserver(), '/usr/lib/x86_64-linux-gnu/wine/wineserver')
+        with mock.patch.object(desktop_audio.shutil, 'which', return_value='/usr/bin/wineserver'):
+            self.assertEqual(desktop_audio.wineserver(), '/usr/bin/wineserver')
+
     def test_speaker_filter_preserves_other_device_streams_and_volume(self):
         before = copy.deepcopy(self.streams)
         self.router.tick()
@@ -182,6 +191,13 @@ class RoutingTest(unittest.TestCase):
                            'analog-output-headphones': {'name': 'analog-output-headphones', 'type': 'Headphones',
                                                         'availability': 'not available'}}}
         self.assertEqual(device_settings(alc257), '17AA3CB2_InternalSpeakers.nsx')
+        ideapad = {'name': 'speaker', 'active_port': 'analog-output-speaker',
+                   'properties': {'alsa.components': 'HDA:10ec0257,17aa38d4,00100001',
+                                  'device.bus_path': 'pci-0000:00:1f.3'}}
+        self.assertEqual(device_settings(ideapad), '17AA38D4_InternalSpeakers.nsx')
+        from desktop_audio import runtime_files
+        self.assertEqual(runtime_files(ideapad)[2], 'factory')
+        self.assertTrue(supported_speaker(ideapad, [lenovo_card]))
         self.assertTrue(supported_speaker(alc257, [lenovo_card]))
         lenovo_card['ports']['analog-output-headphones']['availability'] = 'available'
         self.assertFalse(supported_speaker(alc257, [lenovo_card]))
