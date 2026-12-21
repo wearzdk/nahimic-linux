@@ -14,7 +14,7 @@ from prepare_settings import prepare
 
 def wine_path(path):
     return 'Z:' + str(path).replace('/', '\\')
-from desktop_audio import DesktopAudio, OutputUnavailable, device_settings, supported_speaker, wine_env
+from desktop_audio import DesktopAudio, OutputUnavailable, device_settings, supported_speaker, wine_env, wineserver
 
 BLUETOOTH_DEVICES = r'HKLM\System\ControlSet001\Enum\WINEBTH'
 
@@ -29,7 +29,7 @@ def purge_bluetooth_devices(prefix, env):
             return
     subprocess.run(['wine', 'reg', 'delete', BLUETOOTH_DEVICES, '/f'], env=env, check=True,
                    capture_output=True, timeout=600)
-    subprocess.run(['wineserver', '-w'], env=env, check=True, timeout=600)
+    subprocess.run([wineserver(), '-w'], env=env, check=True, timeout=600)
 
 def validate_session(previous, target, dll_sha256):
     if (not previous.get('settings_initialized') or previous.get('target') != target['name']
@@ -267,8 +267,8 @@ def main():
         for file in files:
             file.close()
         if args.state_dir:
-            subprocess.run(['wineserver', '-k'], env=env, check=True, timeout=10)
-            subprocess.run(['wineserver', '-w'], env=env, check=True, timeout=10)
+            subprocess.run([wineserver(), '-k'], env=env, check=True, timeout=10)
+            subprocess.run([wineserver(), '-w'], env=env, check=True, timeout=10)
         state.update(ready=False, stopped=True, clean_shutdown=success, exit_codes={name: child.returncode for name, child in children.items()})
         save()
         session_lock.close()
