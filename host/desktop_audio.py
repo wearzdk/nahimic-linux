@@ -161,6 +161,7 @@ class DesktopAudio:
         streams = json.loads(pulse("--format=json", "list", "sink-inputs"))
         applications = [s for s in streams
                         if s.get("properties", {}).get("node.name") != self.sink + "_render"
+                        and not s.get("corked", False)
                         and s["sink"] == virtual["index"]]
         # Report the actual filter connection, including streams explicitly
         # assigned to speakers while another device is the system default.

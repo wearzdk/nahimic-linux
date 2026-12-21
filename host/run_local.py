@@ -31,6 +31,13 @@ def purge_bluetooth_devices(prefix, env):
                    capture_output=True, timeout=600)
     subprocess.run(['wineserver', '-w'], env=env, check=True, timeout=600)
 
+def validate_session(previous, target, dll_sha256):
+    if (not previous.get('settings_initialized') or previous.get('target') != target['name']
+            or previous.get('original_dll_sha256') != dll_sha256
+            or device_settings(target) is None
+            or device_settings(previous.get('target_before', {})) != device_settings(target)):
+        raise ValueError('Session settings, original DLL or physical device do not match')
+
 def linked_channels(listing, sink, target, monitor=None, render=True):
     """Require both directed stereo connections, including port identities."""
     edges = set()
@@ -79,7 +86,7 @@ def main():
         raise OutputUnavailable('The configured speaker output is unavailable')
     target = matches[0]
     if not supported_speaker(target, cards):
-        raise RuntimeError('This launcher only runs on a supported speaker endpoint')
+        raise OutputUnavailable('Waiting for the configured speaker output')
     device_file = device_settings(target)
     dll_sha256 = hashlib.sha256(dll.read_bytes()).hexdigest()
     if args.reuse_session:
@@ -93,8 +100,7 @@ def main():
     fcntl.flock(session_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     if args.reuse_session:
         previous = json.loads(previous_path.read_text())
-        if not previous.get('settings_initialized') or previous.get('target') != args.target or previous.get('original_dll_sha256') != dll_sha256:
-            raise ValueError('Session settings, original DLL or physical target do not match')
+        validate_session(previous, target, dll_sha256)
     settings = work / 'settings'
     if not args.reuse_session:
         if settings.exists():
@@ -112,6 +118,7 @@ def main():
     desktop = None
     stopping = False
     state = {'pid': os.getpid(), 'target': args.target, 'profile': None if args.reuse_session else profile_name, 'reused_settings': bool(args.reuse_session), 'settings_initialized': bool(args.reuse_session), 'original_dll_sha256': dll_sha256, 'sink': sink, 'work': str(work), 'target_before': target, 'ready': False}
+    state.update(device_id=device, device_file=device_file)
     state_path = work / 'session.json'
 
     def save():
@@ -150,7 +157,7 @@ def main():
                 subprocess.run(['wineboot', '--init'], env=env, stdout=log, stderr=log, timeout=90, check=True)
         purge_bluetooth_devices(work / 'prefix', env)
         volume_path = work / 'native-volume.state'
-        volume = start('volume', [str(state_reader), args.target, str(volume_path)], stdout=subprocess.DEVNULL)
+        volume = start('volume', [str(state_reader), args.target, str(volume_path), target['active_port']], stdout=subprocess.DEVNULL)
         deadline = time.monotonic() + 10
         while 'volume_state_ready' not in (work / 'volume.log').read_text(errors='replace'):
             if volume.poll() is not None:
@@ -264,6 +271,7 @@ def main():
             subprocess.run(['wineserver', '-w'], env=env, check=True, timeout=10)
         state.update(ready=False, stopped=True, clean_shutdown=success, exit_codes={name: child.returncode for name, child in children.items()})
         save()
+        session_lock.close()
         print(f'Stopped; evidence: {state_path}', flush=True)
         if cleanup_error:
             raise RuntimeError(cleanup_error)

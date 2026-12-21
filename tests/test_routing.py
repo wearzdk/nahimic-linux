@@ -4,11 +4,11 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'host'))
 from desktop_audio import DesktopAudio, OutputUnavailable, device_settings, headphones_plugged, supported_speaker
-from run_local import linked_channels
+from run_local import linked_channels, main, validate_session
 
 
 class RoutingTest(unittest.TestCase):
@@ -88,6 +88,41 @@ class RoutingTest(unittest.TestCase):
         self.router.tick()
         self.assertFalse(json.loads((self.work / 'desktop-state.json').read_text())['active'])
 
+    def test_paused_stream_is_not_reported_as_active_playback(self):
+        self.streams[1]['corked'] = True
+        self.router.tick()
+        state = json.loads((self.work / 'desktop-state.json').read_text())
+        self.assertFalse(state['active'])
+        self.assertEqual(state['applications'], 0)
+        self.streams[1]['corked'] = False
+        self.router.tick()
+        self.assertTrue(json.loads((self.work / 'desktop-state.json').read_text())['active'])
+
+    def test_headphones_hdmi_and_bluetooth_never_receive_speaker_rendering(self):
+        before = copy.deepcopy(self.streams)
+        self.router.tick()
+        for name, port in (('headphones', 'analog-output-headphones'),
+                           ('hdmi', 'hdmi-output-0'), ('bluez_output.test', None)):
+            other = copy.deepcopy(self.physical)
+            other.update(name=name, index=40, active_port=port)
+            self.sinks.append(other)
+            self.streams[1]['sink'] = 40
+            self.router.tick()
+            state = json.loads((self.work / 'desktop-state.json').read_text())
+            self.assertFalse(state['active'])
+            self.assertEqual(self.streams[0], before[0])
+            self.assertEqual(self.streams[2], before[2])
+            self.sinks.remove(other)
+        self.streams[0]['sink'] = 40
+        with self.assertRaises(RuntimeError): self.router.tick()
+
+    def test_enabled_filter_is_disabled_after_speaker_port_disappears(self):
+        self.router.tick()
+        self.physical['active_port'] = 'analog-output-headphones'
+        with self.assertRaises(OutputUnavailable): self.router.tick()
+        self.router.close()
+        self.assertEqual([c.args[0][5] for c in self.run.call_args_list], ['false', 'true'])
+
     def test_speaker_removal_and_port_change_are_not_processing_targets(self):
         self.sinks.remove(self.physical)
         with self.assertRaises(OutputUnavailable): self.router.tick()
@@ -106,6 +141,20 @@ class RoutingTest(unittest.TestCase):
         self.run.assert_not_called()
         self.card['ports']['[Out] Headphones']['availability'] = 'not available'
         self.router.tick()
+
+    def test_headphone_port_list_and_card_index_fallback(self):
+        self.physical['properties'].pop('device.bus_path')
+        self.physical['properties']['alsa.card'] = '0'
+        self.card['properties'] = {'api.alsa.card': '0'}
+        self.card['ports'] = [{'name': 'analog-output-headphones', 'type': 'Headphones',
+                               'availability': 'available'}]
+        with self.assertRaises(OutputUnavailable): self.router.tick()
+        self.run.assert_not_called()
+
+    def test_output_headset_blocks_effects_but_input_headset_does_not(self):
+        self.router.tick()
+        self.card['ports']['[Out] Headset'] = {'type': 'Headset', 'availability': 'available'}
+        with self.assertRaises(OutputUnavailable): self.router.tick()
 
     def test_headphone_jack_on_a_different_card_does_not_stop_effects(self):
         usb = {'name': 'usb', 'properties': {'device.bus_path': 'usb-0000:00:14.0-1'},
@@ -169,6 +218,29 @@ class RoutingTest(unittest.TestCase):
     def test_wrong_renderer_target_is_reported(self):
         self.streams[0]['sink'] = 40
         with self.assertRaises(RuntimeError): self.router.tick()
+
+    def test_headphones_connected_between_detection_and_launch(self):
+        self.card['ports']['[Out] Headphones']['availability'] = 'available'
+        command = ['run_local.py', '--target', 'speaker', '--settings', str(self.work),
+                   '--exe', __file__, '--dll', __file__, '--state-reader', __file__]
+        self.run.side_effect = lambda args, **kwargs: Mock(
+            stdout=json.dumps(self.sinks if args[-1] == 'sinks' else self.cards))
+        with patch('sys.argv', command), patch('run_local.subprocess.Popen') as start, self.assertRaises(OutputUnavailable):
+            main()
+        start.assert_not_called()
+        self.assertEqual([call.args[0][-1] for call in self.run.call_args_list], ['sinks', 'cards'])
+
+    def test_session_requires_same_device_even_when_node_name_is_reused(self):
+        saved = {'settings_initialized': True, 'target': 'speaker', 'target_before': self.physical,
+                 'original_dll_sha256': 'original'}
+        validate_session(saved, self.physical, 'original')
+        other = self.physical | {'properties': {'alsa.components': 'HDA:10ec0257,17aa3cb2,00100001'}}
+        with self.assertRaises(ValueError):
+            validate_session(saved, other, 'original')
+        for field, value in (('settings_initialized', False), ('target', 'other'),
+                             ('target_before', {}), ('original_dll_sha256', 'different')):
+            with self.assertRaises(ValueError):
+                validate_session(saved | {field: value}, self.physical, 'original')
 
     def test_startup_waits_for_renderer_but_runtime_loss_is_reported(self):
         self.streams.pop(0)
