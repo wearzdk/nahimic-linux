@@ -9,7 +9,7 @@ import sys
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "nahimic-linux"
 RUNTIME = DATA / "runtime"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
-from desktop_audio import atomic_json, pulse
+from desktop_audio import atomic_json, pulse, wine_env
 
 PROFILES = {
     "Music": ("音乐", "77f15d10-d6b9-11e7-8f1a-0800200c9a66"),
@@ -26,8 +26,7 @@ class Backend:
                     else "vendor/NahimicAPO4API.dll")
         api = "Z:" + str(Path("/usr/share/nahimic-linux") / api_file).replace("/", "\\")
         result = subprocess.run(["wine", str(Path(__file__).resolve().parents[1] / "bin/apo_control.exe"), api, *args],
-                                env=os.environ | {"WINEPREFIX": str(RUNTIME / "prefix"), "WINEDEBUG": "-all",
-                                                  "WINEDLLOVERRIDES": "mscoree,mshtml="},
+                                env=wine_env(RUNTIME / "prefix"),
                                 capture_output=True, text=True, timeout=15)
         if result.returncode:
             raise RuntimeError(result.stderr.strip()[-1200:] or "原厂音效控制失败")

@@ -15,9 +15,9 @@ def extract(swc, settings, lenovo, output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(Path(__file__).with_name("runtime-sha256.json").read_text())
-    with tempfile.TemporaryDirectory(prefix=".extract-", dir=output) as temporary:
+    with tempfile.TemporaryDirectory(prefix="nahimic-runtime-", dir=output) as temporary:
         work = Path(temporary)
-        subprocess.run(["cabextract", "-q", "-d", str(work / "vendor"), str(swc)], check=True)
+        subprocess.run(["cabextract", "-q", "-d", str(work / "swc"), str(swc)], check=True)
         data = Path(settings).read_bytes()
         start = data.find(b"PK\x03\x04")
         end = data.find(b"PK\x05\x06", start)
@@ -25,10 +25,11 @@ def extract(swc, settings, lenovo, output):
             raise ValueError("Runtime settings archive is absent")
         comment = struct.unpack_from("<H", data, end + 20)[0]
         with zipfile.ZipFile(io.BytesIO(data[start:end + 22 + comment])) as archive:
-            # Extract the Lenovo cabinet first, then the AIstone APO4 cabinets last
-            # so the shared global, metadata and profile files keep matching the
-            # pinned SHA-256 manifest while adding verified Devices/*.nsx files.
+            # Extract the MSI and Lenovo cabinets first, then the AIstone APO4
+            # cabinets last so the shared global, metadata and profile files keep
+            # matching the pinned SHA-256 manifest while adding verified Devices/*.nsx.
             settings_cabs = {
+                "settings-msi1.cab": "Drivers\\EXT\\MSI\\APO4\\NH3ProductSettings1.cab",
                 "settings-lenovo0.cab": "Drivers\\EXT\\Lenovo\\APO4\\NH3ProductSettings0.cab",
                 "settings-nh3.cab": "Drivers\\EXT\\AIstone\\APO4\\NH3ProductSettings.cab",
                 "settings-cnxt.cab": "Drivers\\EXT\\AIstone\\APO4\\NH3CNXTProductSettings.cab",
@@ -47,10 +48,11 @@ def extract(swc, settings, lenovo, output):
         lenovo_cab = "code$GetExtractPath$/Audio9879/Driver/Nahimic/ExtINF_Path/NH3ProductSettings0.cab"
         subprocess.run(["innoextract", "--silent", "--include", lenovo_cab,
                         "--output-dir", str(work / "lenovo"), str(lenovo)], check=True)
-        subprocess.run(["cabextract", "-q", "-d", str(work / "factory/17AA3DCB"),
+        subprocess.run(["cabextract", "-q", "-d", str(work / "factory-17AA3DCB"),
                         str(work / "lenovo" / lenovo_cab)], check=True)
         for name, expected in manifest.items():
-            source = work / name
+            group, relative = name.split("/", 1)
+            source = work / ("swc" if group == "vendor" else group) / relative
             if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
                 raise ValueError("Runtime checksum mismatch: " + name)
             target = output / name

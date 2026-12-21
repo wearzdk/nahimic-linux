@@ -14,14 +14,22 @@ from prepare_settings import prepare
 
 def wine_path(path):
     return 'Z:' + str(path).replace('/', '\\')
-from desktop_audio import DesktopAudio, OutputUnavailable, speaker_config, supported_speaker
+from desktop_audio import DesktopAudio, OutputUnavailable, device_settings, supported_speaker, wine_env
 
-def validate_session(previous, target, dll_sha256):
-    if (not previous.get('settings_initialized') or previous.get('target') != target['name']
-            or previous.get('original_dll_sha256') != dll_sha256
-            or speaker_config(target) is None
-            or speaker_config(previous.get('target_before', {})) != speaker_config(target)):
-        raise ValueError('Session settings, original DLL or physical device do not match')
+BLUETOOTH_DEVICES = r'HKLM\System\ControlSet001\Enum\WINEBTH'
+
+def purge_bluetooth_devices(prefix, env):
+    """Delete Bluetooth device records an earlier Wine Bluetooth driver left."""
+    registry = prefix / 'system.reg'
+    if not registry.exists():
+        return
+    key = b'[System\\\\ControlSet001\\\\Enum\\\\WINEBTH'
+    with registry.open('rb') as lines:
+        if not any(line.startswith(key) for line in lines):
+            return
+    subprocess.run(['wine', 'reg', 'delete', BLUETOOTH_DEVICES, '/f'], env=env, check=True,
+                   capture_output=True, timeout=600)
+    subprocess.run(['wineserver', '-w'], env=env, check=True, timeout=600)
 
 def linked_channels(listing, sink, target, monitor=None, render=True):
     """Require both directed stereo connections, including port identities."""
@@ -41,7 +49,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
     parser.add_argument('--dll', type=Path, required=True)
-    parser.add_argument('--settings', type=Path, required=True, help='Factory root containing the supported OEM settings sets')
+    parser.add_argument('--settings', type=Path, required=True)
     parser.add_argument('--state-reader', type=Path, help='Native pulse_state executable; defaults to the host executable directory')
     parser.add_argument('--target', required=True, help='Exact physical speaker node name')
     parser.add_argument('--profile', choices=('Music', 'Movie', 'Gaming', 'Communication'))
@@ -71,9 +79,8 @@ def main():
         raise OutputUnavailable('The configured speaker output is unavailable')
     target = matches[0]
     if not supported_speaker(target, cards):
-        raise OutputUnavailable('Waiting for the configured speaker output')
-    factory, device_file = speaker_config(target)
-    original = (original / factory).resolve(strict=True)
+        raise RuntimeError('This launcher only runs on a supported speaker endpoint')
+    device_file = device_settings(target)
     dll_sha256 = hashlib.sha256(dll.read_bytes()).hexdigest()
     if args.reuse_session:
         previous_path = args.reuse_session.resolve(strict=True)
@@ -86,7 +93,8 @@ def main():
     fcntl.flock(session_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     if args.reuse_session:
         previous = json.loads(previous_path.read_text())
-        validate_session(previous, target, dll_sha256)
+        if not previous.get('settings_initialized') or previous.get('target') != args.target or previous.get('original_dll_sha256') != dll_sha256:
+            raise ValueError('Session settings, original DLL or physical target do not match')
     settings = work / 'settings'
     if not args.reuse_session:
         if settings.exists():
@@ -97,14 +105,13 @@ def main():
     profile = ET.parse(settings / 'AudioProfiles' / f'{profile_name}.nsx').findtext('Data/ID/Value')
     if not device or not profile:
         raise ValueError('Original device or profile identifier missing')
-    env = os.environ | {'WINEPREFIX': str(work / 'prefix'), 'WINEDEBUG': '-all', 'WINEDLLOVERRIDES': 'mscoree,mshtml='}
+    env = wine_env(work / 'prefix')
     sink = 'nahimic_speakers' if args.state_dir else work.name.replace('-', '_')
     children, files = ({}, [])
     module = None
     desktop = None
     stopping = False
     state = {'pid': os.getpid(), 'target': args.target, 'profile': None if args.reuse_session else profile_name, 'reused_settings': bool(args.reuse_session), 'settings_initialized': bool(args.reuse_session), 'original_dll_sha256': dll_sha256, 'sink': sink, 'work': str(work), 'target_before': target, 'ready': False}
-    state.update(device_id=device, device_file=device_file, settings_source=str(original))
     state_path = work / 'session.json'
 
     def save():
@@ -141,8 +148,9 @@ def main():
         if not args.reuse_session:
             with (work / 'prefix-init.log').open('wb') as log:
                 subprocess.run(['wineboot', '--init'], env=env, stdout=log, stderr=log, timeout=90, check=True)
+        purge_bluetooth_devices(work / 'prefix', env)
         volume_path = work / 'native-volume.state'
-        volume = start('volume', [str(state_reader), args.target, str(volume_path), target['active_port']], stdout=subprocess.DEVNULL)
+        volume = start('volume', [str(state_reader), args.target, str(volume_path)], stdout=subprocess.DEVNULL)
         deadline = time.monotonic() + 10
         while 'volume_state_ready' not in (work / 'volume.log').read_text(errors='replace'):
             if volume.poll() is not None:
@@ -256,7 +264,6 @@ def main():
             subprocess.run(['wineserver', '-w'], env=env, check=True, timeout=10)
         state.update(ready=False, stopped=True, clean_shutdown=success, exit_codes={name: child.returncode for name, child in children.items()})
         save()
-        session_lock.close()
         print(f'Stopped; evidence: {state_path}', flush=True)
         if cleanup_error:
             raise RuntimeError(cleanup_error)
