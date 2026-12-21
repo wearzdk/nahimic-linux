@@ -23,6 +23,12 @@ Lenovo's Music default (`kSet_VoiceBoostState=0`).
 
 **physical validation: audio processing operational and subjectively significant improvement**.
 
-2026-12-21, the same LOQ reported the codec and active speaker port above.
-Playback, service restart and wired jack switching still need physical validation
-on the updated build. No Windows OEM reference was available for comparison.
+On 2026-12-21 the same LOQ ran 0.3.6-1 built from `b431a00`.
+Restarting `nahimic.service` while idle preserved the enabled state, Gaming
+profile and all 139 settings read back from that profile. After the restart,
+music played through both built-in speakers at 48 kHz for over a minute.
+The listener heard no dropouts or clicks. Both stereo links were present and
+`pw-top` error counts stayed at 1 on the physical sink and 0 on the Nahimic nodes.
+
+The card reported `analog-output-headphones` as `Headphones`. Plug and unplug
+were simulated only. No wired headphones or Windows OEM reference were available.
