@@ -37,6 +37,7 @@ static void fail(const char *message) {
 
 static void info(pa_context *context,const pa_sink_info *sink,int eol,void *userdata) {
     (void)context;(void)userdata;
+    if(failed)return;
     if(eol<0){fail("selected sink query failed");return;}
     if(eol>0){if(!ready)fail("selected sink is absent");return;}
     if(expected_port && (!sink->active_port || !sink->active_port->name ||
