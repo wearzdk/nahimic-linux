@@ -38,6 +38,11 @@ int main(void) {
             if(!port.name)sink.active_port = NULL;
             info(NULL, &sink, 0, NULL);
             assert(failed && apo_volume_snapshot(shared, &observed) && !observed.valid);
+            /* A pending sink query must not republish state after failure. */
+            port.name = expected_port;
+            sink.active_port = &port;
+            info(NULL, &sink, 0, NULL);
+            assert(failed && apo_volume_snapshot(shared, &observed) && !observed.valid);
         }
     }
     pa_mainloop_free(loop);
