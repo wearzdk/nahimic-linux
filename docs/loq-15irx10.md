@@ -30,5 +30,10 @@ music played through both built-in speakers at 48 kHz for over a minute.
 The listener heard no dropouts or clicks. Both stereo links were present and
 `pw-top` error counts stayed at 1 on the physical sink and 0 on the Nahimic nodes.
 
-The card reported `analog-output-headphones` as `Headphones`. Plug and unplug
-were simulated only. No wired headphones or Windows OEM reference were available.
+With 3.5 mm headphones plugged in, the same sink switched to
+`analog-output-headphones`. The card reported `Headphones` as available.
+Nahimic removed the speaker filter and waited for the speakers. Stereo music
+played directly through the headphones at 48 kHz and the speakers stayed silent.
+On both unplug events, the filter returned automatically. After the final
+unplug, Gaming was selected and music played through both speaker channels
+with effects active. No Windows OEM reference was available for comparison.
