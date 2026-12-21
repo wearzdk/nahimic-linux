@@ -42,6 +42,7 @@ SUPPORTED_SPEAKERS = {
     "hda:14f11f87,1d05e022,": "1D05E022_Speakers.nsx",
     "hda:10ec0256,1d05e004,": "1D05E004_InternalSpeakers.nsx",
     "hda:10ec0257,17aa3cb2,": "17AA3CB2_InternalSpeakers.nsx",
+    "hda:10ec0257,17aa3dcb,": "17AA3DCB_InternalSpeakers.nsx",
     "hda:10ec0274,146213e1,": "146213E1_InternalSpeakers.nsx",
 }
 
@@ -56,7 +57,9 @@ def runtime_generation(sink):
 def runtime_files(sink):
     if runtime_generation(sink) == "apo3":
         return "vendor-apo3/NAHIMICV3apo.dll", "vendor-apo3/NAHIMICV3NSControl.dll", "factory-apo3"
-    return "vendor/NahimicAPO4.dll", "vendor/NahimicAPO4API.dll", "factory"
+    # DS575151 ships a different Music profile from the shared APO4 set.
+    factory = "factory-17AA3DCB" if device_settings(sink) == "17AA3DCB_InternalSpeakers.nsx" else "factory"
+    return "vendor/NahimicAPO4.dll", "vendor/NahimicAPO4API.dll", factory
 
 
 def device_settings(sink):

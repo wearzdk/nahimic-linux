@@ -210,6 +210,28 @@ class RoutingTest(unittest.TestCase):
         self.assertIsNone(device_settings(hdmi))
         self.assertFalse(supported_speaker(hdmi, self.cards))
 
+    def test_loq_15irx10_uses_ds575151_only_on_speakers(self):
+        from desktop_audio import runtime_files
+        sink = self.physical
+        sink['properties']['alsa.components'] = 'HDA:10ec0257,17aa3dcb,00100001 HDA:80862818,80860101,00100000'
+        sink['active_port'] = 'analog-output-speaker'
+        jack = {'type': 'Headphones', 'availability': 'not available'}
+        self.card['ports'] = {'analog-output-headphones': jack}
+        self.assertTrue(supported_speaker(sink, self.cards))
+        self.assertEqual(device_settings(sink), '17AA3DCB_InternalSpeakers.nsx')
+        self.assertEqual(runtime_files(sink), ('vendor/NahimicAPO4.dll',
+                         'vendor/NahimicAPO4API.dll', 'factory-17AA3DCB'))
+        jack['availability'] = 'available'
+        self.assertFalse(supported_speaker(sink, self.cards))
+        jack['availability'] = 'not available'
+        self.assertTrue(supported_speaker(sink, self.cards))
+        for port in ('analog-output-headphones', 'hdmi-output-0', 'headset-output', None):
+            sink['active_port'] = port
+            self.assertFalse(supported_speaker(sink, self.cards))
+        sink['active_port'] = 'analog-output-speaker'
+        sink['properties']['alsa.components'] = 'HDA:10ec0257,17aa3cb2,00100001'
+        self.assertEqual(runtime_files(sink)[2], 'factory')
+
     def test_invalid_target_properties_are_rejected(self):
         self.virtual['properties']['filter.smart.target'] = '{}'
         with self.assertRaises(RuntimeError): self.router.tick()

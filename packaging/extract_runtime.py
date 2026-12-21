@@ -15,7 +15,7 @@ def extract(swc, settings, output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(Path(__file__).with_name("runtime-sha256.json").read_text())
-    with tempfile.TemporaryDirectory(prefix="nahimic-runtime-", dir="/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix="nahimic-runtime-", dir=output) as temporary:
         work = Path(temporary)
         subprocess.run(["cabextract", "-q", "-d", str(work / "swc"), str(swc)], check=True)
         data = Path(settings).read_bytes()
@@ -44,6 +44,10 @@ def extract(swc, settings, output):
             for name, member in settings_cabs.items():
                 (work / name).write_bytes(archive.read(member))
                 subprocess.run(["cabextract", "-q", "-d", str(work / "factory"), str(work / name)], check=True)
+        # Match DS575151 by pairing Lenovo's Music profile with the shared APO4 Global.nsx.
+        loq = work / "factory-17AA3DCB"
+        subprocess.run(["cabextract", "-q", "-d", str(loq), str(work / "settings-lenovo0.cab")], check=True)
+        shutil.copyfile(work / "factory/Global.nsx", loq / "Global.nsx")
         for name, expected in manifest.items():
             group, relative = name.split("/", 1)
             source = work / ("swc" if group == "vendor" else group) / relative
