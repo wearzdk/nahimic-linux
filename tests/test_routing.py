@@ -166,14 +166,16 @@ class RoutingTest(unittest.TestCase):
         sink = self.physical
         sink['properties']['alsa.components'] = 'HDA:10ec0257,17aa3dcb,00100001 HDA:80862818,80860101,00100000'
         sink['active_port'] = 'analog-output-speaker'
+        jack = {'type': 'Headphones', 'availability': 'not available'}
+        self.card['ports'] = {'analog-output-headphones': jack}
         self.assertTrue(supported_speaker(sink, self.cards))
         self.assertEqual(device_settings(sink), '17AA3DCB_InternalSpeakers.nsx')
         self.assertEqual(runtime_files(sink), ('vendor/NahimicAPO4.dll',
                          'vendor/NahimicAPO4API.dll', 'factory-17AA3DCB'))
-        jack = self.card['ports']['[Out] Headphones']
         jack['availability'] = 'available'
         self.assertFalse(supported_speaker(sink, self.cards))
         jack['availability'] = 'not available'
+        self.assertTrue(supported_speaker(sink, self.cards))
         for port in ('analog-output-headphones', 'hdmi-output-0', 'headset-output', None):
             sink['active_port'] = port
             self.assertFalse(supported_speaker(sink, self.cards))

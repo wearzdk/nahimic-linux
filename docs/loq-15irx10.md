@@ -9,10 +9,13 @@ on `analog-output-speaker`. The controller is `8086:7A50` with subsystem
 [Lenovo DS575151](https://support.lenovo.com/np/en/downloads/ds575151-realtek-audio-driver-for-windows-11-64-bit-loq-15irx10)
 (`Realtek_6.0.9879.1_SST12181`) maps `DEV_0257&SUBSYS_17AA3DCB` to
 `NH3ProductSettings0.cab` and Nahimic APO 4 in `AVoluteNH3Ext.inf`.
-The package verifies all seven files from that CAB against the SHA-256 manifest.
-It keeps `17AA3DCB_InternalSpeakers.nsx`, Global, Metadata and the Music,
-Movie, Gaming and Communication profiles together in `factory-17AA3DCB/`.
-Music differs from the shared APO 4 profile. Keep the OEM settings unchanged.
+The pinned Nahimic restore tool already contains byte-identical copies of
+`17AA3DCB_InternalSpeakers.nsx`, Metadata and the Music, Movie, Gaming and
+Communication profiles in `Drivers\EXT\Lenovo\APO4\NH3ProductSettings0.cab`.
+Its Lenovo CAB has a different `Global.nsx`, so the build uses the shared
+APO 4 copy that matches DS575151. All seven files in `factory-17AA3DCB/`
+must match the original DS575151 hashes. Keeping this set separate preserves
+Lenovo's Music default (`kSet_VoiceBoostState=0`).
 
 ## Validation
 

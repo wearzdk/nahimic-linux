@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 
-def extract(swc, settings, lenovo, output):
+def extract(swc, settings, output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(Path(__file__).with_name("runtime-sha256.json").read_text())
@@ -44,12 +44,10 @@ def extract(swc, settings, lenovo, output):
             for name, member in settings_cabs.items():
                 (work / name).write_bytes(archive.read(member))
                 subprocess.run(["cabextract", "-q", "-d", str(work / "factory"), str(work / name)], check=True)
-        # DS575151 / Realtek_6.0.9879.1_SST12181: 0257/17AA3DCB selects CAB 0.
-        lenovo_cab = "code$GetExtractPath$/Audio9879/Driver/Nahimic/ExtINF_Path/NH3ProductSettings0.cab"
-        subprocess.run(["innoextract", "--silent", "--include", lenovo_cab,
-                        "--output-dir", str(work / "lenovo"), str(lenovo)], check=True)
-        subprocess.run(["cabextract", "-q", "-d", str(work / "factory-17AA3DCB"),
-                        str(work / "lenovo" / lenovo_cab)], check=True)
+        # Match DS575151 by pairing Lenovo's Music profile with the shared APO4 Global.nsx.
+        loq = work / "factory-17AA3DCB"
+        subprocess.run(["cabextract", "-q", "-d", str(loq), str(work / "settings-lenovo0.cab")], check=True)
+        shutil.copyfile(work / "factory/Global.nsx", loq / "Global.nsx")
         for name, expected in manifest.items():
             group, relative = name.split("/", 1)
             source = work / ("swc" if group == "vendor" else group) / relative
