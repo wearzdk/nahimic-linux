@@ -57,6 +57,7 @@ class OutputUnavailable(RuntimeError):
 # local playback test; see AGENTS.md.
 SUPPORTED_SPEAKERS = {
     "hda:14f11f87,1d05e022,": "1D05E022_Speakers.nsx",
+    "hda:14f11f87,1d05304a,": "1D05304A_1D05304AB5500100_Speakers.nsx",
     "hda:10ec0256,1d05e004,": "1D05E004_InternalSpeakers.nsx",
     "hda:10ec0257,17aa38d4,": "17AA38D4_InternalSpeakers.nsx",
     "hda:10ec0257,17aa3cb2,": "17AA3CB2_InternalSpeakers.nsx",
@@ -68,6 +69,12 @@ SUPPORTED_SPEAKERS = {
 # Exact desktop codec/subsystem and Line Out only; never apply laptop tuning.
 LINE_OUT_COMPONENT = "hda:10ec1220,1462cc35,"
 
+# Models whose factory settings differ from the shared APO4 set.
+DEVICE_FACTORIES = {
+    "17AA3DCB_InternalSpeakers.nsx": "factory-17AA3DCB",
+    "1D05304A_1D05304AB5500100_Speakers.nsx": "factory-uniwill",
+}
+
 def runtime_generation(sink):
     return "apo3" if LINE_OUT_COMPONENT in sink.get("properties", {}).get("alsa.components", "").lower() else "apo4"
 
@@ -75,8 +82,7 @@ def runtime_generation(sink):
 def runtime_files(sink):
     if runtime_generation(sink) == "apo3":
         return "vendor-apo3/NAHIMICV3apo.dll", "vendor-apo3/NAHIMICV3NSControl.dll", "factory-apo3"
-    # DS575151 ships a different Music profile from the shared APO4 set.
-    factory = "factory-17AA3DCB" if device_settings(sink) == "17AA3DCB_InternalSpeakers.nsx" else "factory"
+    factory = DEVICE_FACTORIES.get(device_settings(sink), "factory")
     return "vendor/NahimicAPO4.dll", "vendor/NahimicAPO4API.dll", factory
 
 
