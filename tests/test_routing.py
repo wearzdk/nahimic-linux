@@ -248,6 +248,24 @@ class RoutingTest(unittest.TestCase):
         sink['properties']['alsa.components'] = 'HDA:10ec0257,17aa3cb2,00100001'
         self.assertEqual(runtime_files(sink)[2], 'factory')
 
+    def test_canglong_m6dr55xx_uses_uniwill_factory(self):
+        from desktop_audio import runtime_files
+        sink = {'name': 'speaker', 'active_port': 'analog-output-speaker',
+                'properties': {'alsa.components': 'HDA:14f11f87,1d05304a,00100100',
+                               'device.bus_path': 'pci-0000:05:00.6'}}
+        card = {'name': 'card', 'properties': {'device.bus_path': 'pci-0000:05:00.6'},
+                'ports': {
+                    'analog-output-speaker': {'name': 'analog-output-speaker', 'type': 'Speaker',
+                                              'availability': 'availability unknown'},
+                    'analog-output-headphones': {'name': 'analog-output-headphones', 'type': 'Headphones',
+                                                 'availability': 'not available'}}}
+        self.assertEqual(device_settings(sink), '1D05304A_1D05304AB5500100_Speakers.nsx')
+        self.assertEqual(runtime_files(sink), ('vendor/NahimicAPO4.dll',
+                         'vendor/NahimicAPO4API.dll', 'factory-uniwill'))
+        self.assertTrue(supported_speaker(sink, [card]))
+        card['ports']['analog-output-headphones']['availability'] = 'available'
+        self.assertFalse(supported_speaker(sink, [card]))
+
     def test_invalid_target_properties_are_rejected(self):
         self.virtual['properties']['filter.smart.target'] = '{}'
         with self.assertRaises(RuntimeError): self.router.tick()

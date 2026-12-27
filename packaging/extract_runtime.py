@@ -44,6 +44,11 @@ def extract(swc, settings, output):
             for name, member in settings_cabs.items():
                 (work / name).write_bytes(archive.read(member))
                 subprocess.run(["cabextract", "-q", "-d", str(work / "factory"), str(work / name)], check=True)
+            (work / "settings-uniwill.cab").write_bytes(
+                archive.read("Drivers\\EXT\\Uniwill\\APO4\\NH3CNXTProductSettings0.cab"))
+        # Uniwill models ship their own factory settings set.
+        uniwill = work / "factory-uniwill"
+        subprocess.run(["cabextract", "-q", "-d", str(uniwill), str(work / "settings-uniwill.cab")], check=True)
         # Match DS575151 by pairing Lenovo's Music profile with the shared APO4 Global.nsx.
         loq = work / "factory-17AA3DCB"
         subprocess.run(["cabextract", "-q", "-d", str(loq), str(work / "settings-lenovo0.cab")], check=True)
